@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main, master]
 
+env:
+  # Temporary pin. Flutter 3.50 deprecates package:flutter/material.dart, which
+  # fails `flutter analyze --fatal-infos`. Remove it once issue 10 is resolved:
+  # https://github.com/iclectic/state-fence/issues/10
+  FLUTTER_VERSION: '3.47.9'
+
 jobs:
   state_fence:
     name: state_fence
@@ -41,6 +47,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
       - name: Get dependencies
         working-directory: packages/state_fence_flutter
         run: flutter pub get
@@ -90,6 +97,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
       # A published archive must resolve on its own. Any local path override
       # left in a pubspec.yaml would break dependency resolution once the
       # archive is extracted for pub.dev analysis, so fail the build early.
@@ -224,6 +232,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
       - name: state_fence_bloc
         working-directory: packages/state_fence_bloc
         run: |
