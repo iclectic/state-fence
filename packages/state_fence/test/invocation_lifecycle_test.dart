@@ -166,6 +166,47 @@ void main() {
         expect(attempts, 1);
       });
 
+      for (final retry in [null, const RetryPolicy()]) {
+        test('an error describer may dispose, retry: ${retry != null}',
+            () async {
+          late final GuardedOperation<int> op;
+          op = GuardedOperation<int>(
+            name: 'op',
+            policy: policy,
+            retry: retry,
+            scheduler: scheduler,
+            timeline: timeline,
+            errorDescriber: (error, stackTrace) {
+              op.dispose();
+              return 'described';
+            },
+          );
+
+          final future = op.run(() async => throw StateError('offline'));
+
+          expect(await future, isA<OperationFailure<int>>());
+          await _flush();
+          expect(scheduler.hasPendingTimers, isFalse);
+        });
+      }
+
+      test('a reporter may advance the scheduler during dispose', () async {
+        final op = GuardedOperation<int>(
+          name: 'op',
+          policy: policy,
+          timeout: const Duration(seconds: 1),
+          scheduler: scheduler,
+          reporter: _ElapsingReporter(scheduler),
+        );
+        final first = op.run(() => Completer<int>().future);
+        final second = op.run(() => Completer<int>().future);
+
+        op.dispose();
+
+        expect(await first, isNot(isA<OperationTimedOut<int>>()));
+        expect(await second, isNot(isA<OperationTimedOut<int>>()));
+      });
+
       test('an action may dispose the operation synchronously', () async {
         final op = build(policy, timeout: const Duration(seconds: 1));
 
@@ -232,4 +273,14 @@ class _CollectingReporter implements StateFenceReporter {
 
   @override
   void report(StateFenceViolation violation) => violations.add(violation);
+}
+
+class _ElapsingReporter implements StateFenceReporter {
+  _ElapsingReporter(this.scheduler);
+
+  final FakeFenceScheduler scheduler;
+
+  @override
+  void report(StateFenceViolation violation) =>
+      scheduler.elapse(const Duration(seconds: 5));
 }

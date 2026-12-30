@@ -222,6 +222,8 @@ class GuardedOperation<T> implements Disposable {
   void _start(_Invocation<T> invocation) {
     _active.add(invocation);
     invocation.timeoutTimer = _startTimeout(invocation);
+    // A scheduler may fire the timeout synchronously.
+    if (invocation.isCompleted) return;
     _invokeWithRetry(invocation).then((result) {
       if (invocation.isCompleted) return;
       if (_isSuperseded(invocation)) {
@@ -246,7 +248,11 @@ class GuardedOperation<T> implements Disposable {
 
   /// Resolves [invocation] with [outcome] and releases everything it holds:
   /// its timers and its claim on the policy.
+  ///
+  /// Does nothing when [invocation] is already complete. Building [outcome]
+  /// can call an [ErrorDescriber], which may itself call [dispose].
   void _complete(_Invocation<T> invocation, OperationOutcome<T> outcome) {
+    if (invocation.isCompleted) return;
     _active.remove(invocation);
     if (identical(_latest, invocation)) _latest = null;
     invocation.timeoutTimer?.cancel();
@@ -278,6 +284,7 @@ class GuardedOperation<T> implements Disposable {
           errorDescription: _descriptionOf(result),
         ),
       );
+      if (_isAbandoned(invocation)) return result;
       await _backOff(invocation, policy.delayAfter(attempts));
       if (_isAbandoned(invocation)) return result;
     }
@@ -419,6 +426,12 @@ class GuardedOperation<T> implements Disposable {
     _disposed = true;
     final unfinished = [..._active, ..._queue];
     _queue.clear();
+    // Cancel every timer before reporting, so a reporter that advances the
+    // scheduler cannot time out an invocation that is being disposed.
+    for (final invocation in unfinished) {
+      invocation.timeoutTimer?.cancel();
+      invocation.endBackoff();
+    }
     for (final invocation in unfinished) {
       _complete(invocation, _disposedOutcome(token: invocation.token));
     }

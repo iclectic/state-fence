@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `GuardedOperation.dispose` resolves every in-flight invocation straight away with the disposed `OperationFailure`, under every policy. Previously only `restartable` and queued `sequential` runs did so, and other runs waited for their action to settle.
+- A `latestWins` invocation that is superseded while it waits to retry resolves as `OperationIgnoredAsStale` straight away. Previously it kept waiting and could still time out.
 
 ### Fixed
 
