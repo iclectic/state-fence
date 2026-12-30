@@ -217,6 +217,22 @@ class PayInspector extends StatelessWidget {
 }
 ```
 
+The inspector does not depend on Material or Cupertino, so it works in any application. It uses light or dark colours from the platform brightness and does not read your theme. To match a theme, pass `colors`. In a Material application:
+
+```dart
+final scheme = Theme.of(context).colorScheme;
+
+return StateFenceInspector(
+  timeline: timeline,
+  colors: StateFenceInspectorColors(
+    background: scheme.surface,
+    border: scheme.outlineVariant,
+    foreground: scheme.onSurface,
+    mutedForeground: scheme.onSurfaceVariant,
+  ),
+);
+```
+
 The checkout screen in the example uses this widget. The other screens keep a private diagnostics panel.
 
 ## ChangeNotifier

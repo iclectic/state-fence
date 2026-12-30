@@ -5,6 +5,16 @@ All notable changes to `state_fence_flutter` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- `StateFenceInspectorColors`, and an optional `colors` argument on `StateFenceInspector`.
+
+### Changed
+
+- `StateFenceInspector` no longer imports Material, which Flutter 3.50 deprecates as part of the SDK. It draws its own panel and no longer has an icon. It does not read the application's theme: it follows the platform brightness unless `colors` is supplied.
+
 ## 0.1.0
 
 ### Added
