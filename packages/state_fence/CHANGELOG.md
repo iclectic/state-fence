@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `FakeFenceScheduler.elapse` fires timers that are due at the same instant in creation order. Previously the order was unspecified once more than 32 timers were pending.
+- `FakeFenceScheduler.elapse` fires timers that are due at the same instant in creation order. Previously the order was unspecified once a few dozen timers were pending.
 
 ## 0.1.0
 
