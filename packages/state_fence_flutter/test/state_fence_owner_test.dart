@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:state_fence/state_fence.dart';
 import 'package:state_fence_flutter/state_fence_flutter.dart';
@@ -160,6 +160,6 @@ class _TestWidgetState extends State<_TestWidget> with StateFenceStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(home: Scaffold(body: Text(fence.name)));
+    return Text(fence.name, textDirection: TextDirection.ltr);
   }
 }

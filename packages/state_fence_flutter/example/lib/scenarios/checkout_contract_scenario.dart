@@ -338,6 +338,12 @@ class _CheckoutContractScenarioState extends State<CheckoutContractScenario>
         StateFenceInspector(
           timeline: _diag.timeline,
           violations: _diag.reporter.violations,
+          colors: StateFenceInspectorColors(
+            background: scheme.surfaceContainerLow,
+            border: scheme.outlineVariant,
+            foreground: scheme.onSurface,
+            mutedForeground: scheme.onSurfaceVariant,
+          ),
         ),
       ],
     );
