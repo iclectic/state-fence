@@ -22,6 +22,8 @@ const Set<String> defaultSensitiveKeys = {
 /// A privacy-aware redactor for metadata maps and lists.
 class MetadataRedactor {
   /// Keys whose values are redacted by the default behaviour.
+  ///
+  /// Case, underscores, hyphens and whitespace are ignored when matching.
   final Set<String> sensitiveKeys;
 
   /// An optional custom callback invoked for every key-value pair.
@@ -60,7 +62,9 @@ class MetadataRedactor {
   /// Iterables other than [List], such as [Set], are returned as lists so the
   /// result is always JSON-encodable.
   ///
-  /// Map keys are matched case-insensitively against [sensitiveKeys]. A
+  /// Map keys are matched against [sensitiveKeys] ignoring case, underscores,
+  /// hyphens and whitespace, so `access_token` also covers `accessToken` and
+  /// `Access-Token`. The whole key must match, not only a part of it. A
   /// sensitive key redacts its entire value, including nested maps and
   /// iterables, so structured secrets cannot leak through recursion.
   /// Top-level scalars are returned unchanged.
@@ -109,7 +113,13 @@ class MetadataRedactor {
   }
 
   bool _isSensitive(String key) {
-    final lower = key.toLowerCase();
-    return sensitiveKeys.any((s) => s.toLowerCase() == lower);
+    final normalised = _normalise(key);
+    return sensitiveKeys.any((s) => _normalise(s) == normalised);
   }
+
+  static final RegExp _separators = RegExp(r'[_\-\s]');
+
+  /// Reduces `accessToken`, `access_token` and `Access-Token` to one spelling.
+  static String _normalise(String key) =>
+      key.replaceAll(_separators, '').toLowerCase();
 }

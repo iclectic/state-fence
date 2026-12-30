@@ -199,7 +199,7 @@ When `timeout` is set, `run` completes with `OperationTimedOut` as soon as the d
 
 ## Redacted export
 
-Attach a `Timeline` to the fence and the operation, then call `exportTimelineJson`. The default `MetadataRedactor` replaces values whose keys match a fixed set of sensitive names, including `password`, `token`, `secret`, `authorisation`, `authorization`, `cookie`, `api_key`, `apikey`, `access_token` and `refresh_token`. Matching is case-insensitive and applies to nested maps and lists.
+Attach a `Timeline` to the fence and the operation, then call `exportTimelineJson`. The default `MetadataRedactor` replaces values whose keys match a fixed set of sensitive names, including `password`, `token`, `secret`, `authorisation`, `authorization`, `cookie`, `api_key`, `apikey`, `access_token` and `refresh_token`. Matching ignores case, underscores, hyphens and whitespace, so `access_token` also covers `accessToken` and `Access-Token`. The whole key must match, and matching applies to nested maps and lists. Add your own names through `sensitiveKeys`.
 
 ## Limits
 

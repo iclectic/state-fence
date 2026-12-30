@@ -353,7 +353,7 @@ void main() {
 
 ### Redaction
 
-The default `MetadataRedactor` redacts keys such as `password`, `token`, `secret`, `authorisation`, `authorization`, `cookie`, `api_key`, `apikey`, `access_token` and `refresh_token`. Matching is case-insensitive and recursive through nested maps and iterables.
+The default `MetadataRedactor` redacts keys such as `password`, `token`, `secret`, `authorisation`, `authorization`, `cookie`, `api_key`, `apikey`, `access_token` and `refresh_token`. Matching ignores case, underscores, hyphens and whitespace, so `access_token` also covers `accessToken` and `Access-Token`. The whole key must match: `userAccessToken` is not redacted unless you add it to `sensitiveKeys`. Matching is recursive through nested maps and iterables.
 
 Redaction and export are total. Maps with non-`String` keys are stringified, recursion is bounded by `maxDepth` so cyclic metadata is truncated rather than looping, and values that JSON cannot represent natively are encoded with `toString`. Exporting diagnostics never throws because of the shape of the metadata you attached.
 

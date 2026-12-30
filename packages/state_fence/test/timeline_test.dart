@@ -128,6 +128,41 @@ void main() {
       expect(result, {'Password': '<redacted>', 'TOKEN': '<redacted>'});
     });
 
+    test('matches every spelling of a sensitive key', () {
+      const redactor = MetadataRedactor();
+      for (final key in [
+        'access_token',
+        'accessToken',
+        'AccessToken',
+        'access-token',
+        'ACCESS_TOKEN',
+        'access token',
+        'refreshToken',
+        'apiKey',
+        'api-key',
+      ]) {
+        expect(redactor.redact({key: 's3cret'}), {key: '<redacted>'});
+      }
+    });
+
+    test('normalises custom sensitive keys as well', () {
+      const redactor = MetadataRedactor(sensitiveKeys: {'cardNumber'});
+
+      expect(
+        redactor.redact({'card_number': '4111', 'accessToken': 'kept'}),
+        {'card_number': '<redacted>', 'accessToken': 'kept'},
+      );
+    });
+
+    test('leaves keys that only contain a sensitive name', () {
+      const redactor = MetadataRedactor();
+
+      expect(
+        redactor.redact({'tokenCount': 3, 'secretary': 'Ada'}),
+        {'tokenCount': 3, 'secretary': 'Ada'},
+      );
+    });
+
     test('uses a custom redactor callback when provided', () {
       const redactor = MetadataRedactor(redactor: _customRedactor);
 

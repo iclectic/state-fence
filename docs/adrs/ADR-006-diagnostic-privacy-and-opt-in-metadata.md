@@ -12,6 +12,7 @@ Diagnostic timelines must not leak sensitive application state. Arbitrary state 
 
 - Metadata capture is opt-in per fence and per operation.
 - Default redaction removes keys such as `password`, `token`, `secret`, `authorisation` and `cookie`.
+- Key matching ignores case, underscores, hyphens and whitespace, so one entry covers the camel case, snake case and header spellings of a name. The whole key must match.
 - A custom redactor callback can be supplied.
 - Nested maps and iterables are redacted recursively. A sensitive key redacts its whole subtree, so a structured secret cannot leak through recursion.
 - Recursion is bounded by a configurable maximum depth, so cyclic or pathologically nested metadata is truncated rather than looping.
