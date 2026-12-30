@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'fence_event.dart';
 import 'redactor.dart';
+import 'safe_string.dart';
 import 'timeline.dart';
 import 'violation.dart';
 
@@ -22,8 +23,9 @@ import 'violation.dart';
 ///
 /// Metadata values that JSON cannot represent directly, such as [DateTime] or
 /// an application object, are encoded with [Object.toString] rather than
-/// causing an error. Exporting diagnostics never throws because of the shape
-/// of caller-supplied metadata.
+/// causing an error. If that call throws, the runtime type is written.
+/// Exporting diagnostics never throws because of the shape of caller-supplied
+/// metadata.
 String exportTimelineJson(
   Timeline timeline, {
   MetadataRedactor redactor = const MetadataRedactor(),
@@ -39,7 +41,7 @@ String exportTimelineJson(
 ///
 /// Metadata is supplied by the caller and may contain any object. A
 /// diagnostic export must not fail because of it.
-Object? _encodeUnsupported(Object? value) => value?.toString();
+Object? _encodeUnsupported(Object? value) => safeString(value);
 
 Map<String, Object?> _encodeEvent(FenceEvent event, MetadataRedactor redactor) {
   final map = <String, Object?>{

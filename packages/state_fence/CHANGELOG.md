@@ -5,6 +5,14 @@ All notable changes to `state_fence` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed
+
+- A throwing `errorDescriber`, including `describeErrorMessage` on an error whose `toString` throws, no longer leaves the `run` future unresolved or blocks later `firstWins` and `sequential` runs. The error's runtime type is recorded instead.
+- `exportTimelineJson` no longer throws when a metadata value or key has a throwing `toString`. The runtime type is written instead, and the value under an unreadable key is redacted.
+- A custom `Redactor` that throws no longer aborts the export. The value is replaced with the redacted placeholder.
+
 ## 0.1.0
 
 ### Added

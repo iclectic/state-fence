@@ -6,7 +6,8 @@
 ///
 /// The default, [describeErrorRuntimeType], keeps the exception message out
 /// of the timeline. Pass [describeErrorMessage], or another function, only
-/// when that message is safe to store.
+/// when that message is safe to store. If a describer throws,
+/// [GuardedOperation] records the runtime type instead.
 typedef ErrorDescriber = String Function(Object error, StackTrace stackTrace);
 
 /// Records [error]'s runtime type and ignores [stackTrace].

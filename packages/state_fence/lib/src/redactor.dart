@@ -1,3 +1,5 @@
+import 'safe_string.dart';
+
 /// Redacts sensitive values from metadata before export.
 ///
 /// The default behaviour replaces values whose key matches a known set of
@@ -27,7 +29,8 @@ class MetadataRedactor {
   /// An optional custom callback invoked for every key-value pair.
   ///
   /// When supplied, it is called first. If it returns `null`, the default
-  /// key-based behaviour is applied. Otherwise the returned value is used.
+  /// key-based behaviour is applied. Otherwise the returned value is used. If
+  /// it throws, the value is replaced with [redactedPlaceholder].
   final Redactor? redactor;
 
   /// The placeholder value substituted for redacted entries.
@@ -75,7 +78,13 @@ class MetadataRedactor {
     if (key != null) {
       final custom = redactor;
       if (custom != null) {
-        final customResult = custom(key, value);
+        final Object? customResult;
+        try {
+          customResult = custom(key, value);
+        } catch (_) {
+          // The callback could not decide, so assume the value is sensitive.
+          return redactedPlaceholder;
+        }
         if (customResult != null) {
           return customResult;
         }
@@ -98,7 +107,14 @@ class MetadataRedactor {
   Map<String, Object?> _redactMap(Map<Object?, Object?> map, int depth) {
     final result = <String, Object?>{};
     map.forEach((key, value) {
-      final name = key is String ? key : '$key';
+      final String name;
+      try {
+        name = key is String ? key : '$key';
+      } catch (_) {
+        // An unreadable key cannot be checked, so assume it is sensitive.
+        result[safeString(key)] = redactedPlaceholder;
+        return;
+      }
       result[name] = _redactValue(name, value, depth);
     });
     return result;
