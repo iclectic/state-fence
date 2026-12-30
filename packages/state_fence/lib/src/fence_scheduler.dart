@@ -55,6 +55,7 @@ final class _RealTimerHandle implements FenceTimerHandle {
 class FakeFenceScheduler implements FenceScheduler {
   DateTime _now;
   final List<_PendingTimer> _timers = [];
+  int _nextSequence = 0;
 
   /// Creates a fake scheduler starting at [initialTime].
   FakeFenceScheduler({DateTime? initialTime})
@@ -65,14 +66,16 @@ class FakeFenceScheduler implements FenceScheduler {
 
   @override
   FenceTimerHandle timer(Duration duration, void Function() callback) {
-    final pending = _PendingTimer(_now.add(duration), callback);
+    final pending =
+        _PendingTimer(_now.add(duration), _nextSequence++, callback);
     _timers.add(pending);
     return pending;
   }
 
   /// Advances the clock by [duration] and fires any timers that have elapsed.
   ///
-  /// Timers fire in chronological order. A callback may schedule further
+  /// Timers fire in chronological order, and timers due at the same instant
+  /// fire in the order they were created. A callback may schedule further
   /// timers or cancel pending ones, and any new timer that falls within the
   /// same window fires in its correct position rather than last.
   void elapse(Duration duration) {
@@ -81,7 +84,7 @@ class FakeFenceScheduler implements FenceScheduler {
     // timer that should fire before timers already in the queue.
     while (true) {
       _timers.removeWhere((timer) => timer.isCancelled);
-      _timers.sort((a, b) => a.fireAt.compareTo(b.fireAt));
+      _timers.sort(_byDueTime);
       if (_timers.isEmpty || _timers.first.fireAt.isAfter(target)) break;
       final next = _timers.removeAt(0);
       // A timer scheduled in the past by a re-entrant callback must not move
@@ -92,16 +95,23 @@ class FakeFenceScheduler implements FenceScheduler {
     if (target.isAfter(_now)) _now = target;
   }
 
+  /// [List.sort] is not stable, so ties need an explicit order.
+  static int _byDueTime(_PendingTimer a, _PendingTimer b) {
+    final byTime = a.fireAt.compareTo(b.fireAt);
+    return byTime != 0 ? byTime : a.sequence.compareTo(b.sequence);
+  }
+
   /// Whether any timers are currently pending and not cancelled.
   bool get hasPendingTimers => _timers.any((timer) => !timer.isCancelled);
 }
 
 final class _PendingTimer implements FenceTimerHandle {
   final DateTime fireAt;
+  final int sequence;
   final void Function() callback;
   bool _cancelled = false;
 
-  _PendingTimer(this.fireAt, this.callback);
+  _PendingTimer(this.fireAt, this.sequence, this.callback);
 
   bool get isCancelled => _cancelled;
 
