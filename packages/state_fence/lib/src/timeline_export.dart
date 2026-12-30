@@ -23,8 +23,9 @@ import 'violation.dart';
 ///
 /// Metadata values that JSON cannot represent directly, such as [DateTime] or
 /// an application object, are encoded with [Object.toString] rather than
-/// causing an error. If that call throws, the runtime type is written. Exporting diagnostics never throws because of the shape
-/// of caller-supplied metadata.
+/// causing an error. If that call throws, the runtime type is written.
+/// Exporting diagnostics never throws because of the shape of caller-supplied
+/// metadata.
 String exportTimelineJson(
   Timeline timeline, {
   MetadataRedactor redactor = const MetadataRedactor(),

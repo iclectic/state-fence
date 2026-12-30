@@ -107,7 +107,14 @@ class MetadataRedactor {
   Map<String, Object?> _redactMap(Map<Object?, Object?> map, int depth) {
     final result = <String, Object?>{};
     map.forEach((key, value) {
-      final name = key is String ? key : safeString(key);
+      final String name;
+      try {
+        name = key is String ? key : '$key';
+      } catch (_) {
+        // An unreadable key cannot be checked, so assume it is sensitive.
+        result[safeString(key)] = redactedPlaceholder;
+        return;
+      }
       result[name] = _redactValue(name, value, depth);
     });
     return result;

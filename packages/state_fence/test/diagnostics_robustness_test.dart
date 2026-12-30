@@ -146,7 +146,7 @@ void main() {
 
       expect(event['metadata'], {
         'value': '_Unprintable',
-        'nested': {'_Unprintable': 1},
+        'nested': {'_Unprintable': '<redacted>'},
       });
     });
 
