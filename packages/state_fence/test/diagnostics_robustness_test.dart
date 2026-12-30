@@ -123,6 +123,74 @@ void main() {
     });
   });
 
+  group('throwing diagnostic callbacks', () {
+    test('export survives metadata whose toString throws', () {
+      final timeline = Timeline();
+      StateFence<int>(
+        name: 'f',
+        initialState: 0,
+        rules: [allow<int, int>()],
+        timeline: timeline,
+      ).transition(
+        1,
+        metadata: {
+          'value': _Unprintable(),
+          'nested': {_Unprintable(): 1},
+        },
+      );
+
+      final decoded =
+          jsonDecode(exportTimelineJson(timeline)) as Map<String, Object?>;
+      final event =
+          (decoded['events'] as List<Object?>).single as Map<String, Object?>;
+
+      expect(event['metadata'], {
+        'value': '_Unprintable',
+        'nested': {'_Unprintable': 1},
+      });
+    });
+
+    test('a throwing custom redactor fails closed', () {
+      final redactor = MetadataRedactor(
+        redactor: (key, value) => throw StateError('broken'),
+      );
+
+      expect(redactor.redact({'amount': 5}), {'amount': '<redacted>'});
+    });
+
+    for (final policy in OperationPolicy.values) {
+      test('$policy resolves when the error describer throws', () async {
+        final timeline = Timeline();
+        final scheduler = FakeFenceScheduler();
+        final op = GuardedOperation<int>(
+          name: 'op',
+          policy: policy,
+          timeline: timeline,
+          scheduler: scheduler,
+          errorDescriber: describeErrorMessage,
+          retry: const RetryPolicy(maxAttempts: 2),
+        );
+
+        final future = op.run(() async => throw _Unprintable());
+        // Let the first attempt fail, then run the retry.
+        await Future<void>.delayed(Duration.zero);
+        scheduler.elapse(const Duration(seconds: 1));
+
+        final outcome = await future.timeout(const Duration(seconds: 2))
+            as OperationFailure;
+        expect(outcome.error, isA<_Unprintable>());
+        expect(
+          timeline
+              .eventsOfType<OperationFailedEvent>()
+              .map((e) => e.errorDescription),
+          ['_Unprintable', '_Unprintable'],
+        );
+        // The operation is still usable.
+        expect(await op.run(() async => 1), isA<OperationSuccess<int>>());
+      });
+    }
+  });
+
   group('FakeFenceScheduler', () {
     test(
       'fires a timer scheduled inside a callback in chronological order',
@@ -232,4 +300,9 @@ final class _FixedClock implements FenceClock {
 
   @override
   DateTime now() => instant;
+}
+
+class _Unprintable {
+  @override
+  String toString() => throw StateError('unprintable');
 }

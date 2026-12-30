@@ -364,7 +364,12 @@ class GuardedOperation<T> implements Disposable {
   String _descriptionOf(_ActionResult<T> result) {
     final Object error = result.error!;
     final StackTrace stackTrace = result.stackTrace!;
-    return _describeError(error, stackTrace);
+    try {
+      return _describeError(error, stackTrace);
+    } catch (_) {
+      // A diagnostic callback must not leave the run future unresolved.
+      return describeErrorRuntimeType(error, stackTrace);
+    }
   }
 
   void _recordStale(OperationToken token, OperationToken supersededBy) {
