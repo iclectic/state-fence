@@ -25,11 +25,13 @@ import 'violation.dart';
 /// When a [timeout] is configured, the [run] future resolves with an
 /// [OperationTimedOut] outcome as soon as the timeout fires. Callers are
 /// never left waiting on a stuck operation. If the underlying action
-/// completes after the timeout, its result is discarded.
+/// completes after the timeout, its result is discarded. [dispose] resolves
+/// pending invocations in the same way.
 ///
 /// [retry], when set, reruns the action after a failure. It does not retry
 /// timeouts, stale results or duplicates, and it does not turn the operation
-/// into a data client.
+/// into a data client. An invocation that is superseded, timed out or disposed
+/// makes no further attempts.
 ///
 /// A failure recorded on the timeline uses [errorDescriber]. The default,
 /// [describeErrorRuntimeType], stores only the error's runtime type. The
@@ -56,10 +58,17 @@ class GuardedOperation<T> implements Disposable {
   final Timeline? _timeline;
   final ErrorDescriber _describeError;
 
-  OperationToken? _latestAccepted;
+  /// The newest run under `latestWins` and `restartable`, while it is pending.
+  _Invocation<T>? _latest;
+
+  /// The newest `latestWins` token. It outlives [_latest] so that an older run
+  /// settling later is still recognised as stale.
+  OperationToken? _latestToken;
   OperationToken? _inFlight;
-  _RestartableRun<T>? _restartable;
-  final List<_QueuedRun<T>> _queue = [];
+
+  /// Started invocations whose outcome is still pending.
+  final Set<_Invocation<T>> _active = {};
+  final List<_Invocation<T>> _queue = [];
   OperationToken? _sequentialActive;
   bool _disposed = false;
 
@@ -132,117 +141,57 @@ class GuardedOperation<T> implements Disposable {
     OperationToken token,
     Future<T> Function() action,
   ) {
-    _latestAccepted = token;
-    final completer = Completer<OperationOutcome<T>>();
-    final timerHandle = _startTimeout(token, completer);
-    _invokeWithRetry(token, action, () => completer.isCompleted).then((result) {
-      timerHandle?.cancel();
-      if (completer.isCompleted) return;
-      if (_disposed) {
-        completer.complete(_disposedOutcome(token: token));
-        return;
-      }
-      final latest = _latestAccepted;
-      if (latest != null && latest != token) {
-        _recordStale(token, latest);
-        completer.complete(OperationIgnoredAsStale<T>(token, latest));
-        return;
-      }
-      completer.complete(_settle(token, result));
-    });
-    return completer.future;
+    final previous = _latest;
+    final invocation = _Invocation<T>(token, action);
+    _latest = invocation;
+    _latestToken = token;
+    // A superseded run that is waiting to retry has no attempt in flight, so
+    // it settles as stale now instead of holding its timer until the delay.
+    previous?.endBackoff();
+    _start(invocation);
+    return invocation.completer.future;
   }
 
   Future<OperationOutcome<T>> _runRestartable(
     OperationToken token,
     Future<T> Function() action,
   ) {
-    final previous = _restartable;
-    if (previous != null && !previous.completer.isCompleted) {
-      previous.timer?.cancel();
+    final previous = _latest;
+    if (previous != null) {
       _recordStale(previous.token, token);
-      previous.completer.complete(
-        OperationIgnoredAsStale<T>(previous.token, token),
-      );
+      _complete(previous, OperationIgnoredAsStale<T>(previous.token, token));
     }
-    _latestAccepted = token;
-    final completer = Completer<OperationOutcome<T>>();
-    final current = _RestartableRun<T>(token, completer);
-    _restartable = current;
-    current.timer = _startTimeout(token, completer);
-    _invokeWithRetry(token, action, () => completer.isCompleted).then((result) {
-      current.timer?.cancel();
-      if (completer.isCompleted) return;
-      if (_disposed) {
-        completer.complete(_disposedOutcome(token: token));
-        return;
-      }
-      if (_restartable?.token != token) {
-        final latest = _restartable?.token ?? token;
-        _recordStale(token, latest);
-        completer.complete(OperationIgnoredAsStale<T>(token, latest));
-        return;
-      }
-      completer.complete(_settle(token, result));
-    });
-    return completer.future;
+    final invocation = _Invocation<T>(token, action);
+    _latest = invocation;
+    _start(invocation);
+    return invocation.completer.future;
   }
 
   Future<OperationOutcome<T>> _enqueueSequential(
     OperationToken token,
     Future<T> Function() action,
   ) {
-    final completer = Completer<OperationOutcome<T>>();
-    _queue.add(_QueuedRun<T>(token, action, completer));
+    final invocation = _Invocation<T>(token, action);
+    _queue.add(invocation);
     _drainSequential();
-    return completer.future;
+    return invocation.completer.future;
   }
 
   void _drainSequential() {
     if (_disposed || _sequentialActive != null || _queue.isEmpty) return;
-    final item = _queue.removeAt(0);
-    _sequentialActive = item.token;
-    _recordStarted(item.token);
-    item.timer = _startTimeout(item.token, item.completer);
-    _invokeWithRetry(item.token, item.action, () => item.completer.isCompleted)
-        .then((result) {
-      item.timer?.cancel();
-      if (item.completer.isCompleted) {
-        _endSequential(item.token);
-        return;
-      }
-      if (_disposed) {
-        item.completer.complete(_disposedOutcome(token: item.token));
-        _endSequential(item.token);
-        return;
-      }
-      item.completer.complete(_settle(item.token, result));
-      _endSequential(item.token);
-    });
-  }
-
-  void _endSequential(OperationToken token) {
-    if (_sequentialActive != token) return;
-    _sequentialActive = null;
-    _drainSequential();
+    final invocation = _queue.removeAt(0);
+    _sequentialActive = invocation.token;
+    _recordStarted(invocation.token);
+    _start(invocation);
   }
 
   Future<OperationOutcome<T>> _runParallel(
     OperationToken token,
     Future<T> Function() action,
   ) {
-    final completer = Completer<OperationOutcome<T>>();
-    final timerHandle = _startTimeout(token, completer);
-    _invokeWithRetry(token, action, () => completer.isCompleted).then((result) {
-      timerHandle?.cancel();
-      if (completer.isCompleted) return;
-      if (_disposed) {
-        completer.complete(_disposedOutcome(token: token));
-        return;
-      }
-      completer.complete(_settle(token, result));
-    });
-    return completer.future;
+    final invocation = _Invocation<T>(token, action);
+    _start(invocation);
+    return invocation.completer.future;
   }
 
   Future<OperationOutcome<T>> _runFirstWins(
@@ -263,57 +212,86 @@ class GuardedOperation<T> implements Disposable {
     }
     _inFlight = token;
     _recordStarted(token);
-    final completer = Completer<OperationOutcome<T>>();
-    final timerHandle = _startTimeout(token, completer);
-    _invokeWithRetry(token, action, () => completer.isCompleted).then((result) {
-      timerHandle?.cancel();
-      if (completer.isCompleted) return;
-      if (_inFlight == token) _inFlight = null;
-      if (_disposed) {
-        completer.complete(_disposedOutcome(token: token));
-        return;
-      }
-      completer.complete(_settle(token, result));
-    });
-    return completer.future;
+    final invocation = _Invocation<T>(token, action);
+    _start(invocation);
+    return invocation.completer.future;
   }
 
-  Future<_ActionResult<T>> _invokeWithRetry(
-    OperationToken token,
-    Future<T> Function() action,
-    bool Function() abandoned,
-  ) async {
+  /// Starts [invocation] and completes it when its action settles, unless a
+  /// timeout, a newer run or [dispose] completed it first.
+  void _start(_Invocation<T> invocation) {
+    _active.add(invocation);
+    invocation.timeoutTimer = _startTimeout(invocation);
+    _invokeWithRetry(invocation).then((result) {
+      if (invocation.isCompleted) return;
+      if (_isSuperseded(invocation)) {
+        final latest = _latestToken!;
+        _recordStale(invocation.token, latest);
+        _complete(
+          invocation,
+          OperationIgnoredAsStale<T>(invocation.token, latest),
+        );
+        return;
+      }
+      _complete(invocation, _settle(invocation.token, result));
+    });
+  }
+
+  /// Whether a newer `latestWins` run has replaced [invocation].
+  ///
+  /// `restartable` completes the previous run directly, so it never reaches
+  /// this state.
+  bool _isSuperseded(_Invocation<T> invocation) =>
+      policy == OperationPolicy.latestWins && _latestToken != invocation.token;
+
+  /// Resolves [invocation] with [outcome] and releases everything it holds:
+  /// its timers and its claim on the policy.
+  void _complete(_Invocation<T> invocation, OperationOutcome<T> outcome) {
+    _active.remove(invocation);
+    if (identical(_latest, invocation)) _latest = null;
+    invocation.timeoutTimer?.cancel();
+    // Complete before waking the retry loop or starting queued work, both of
+    // which check whether this invocation is finished.
+    invocation.completer.complete(outcome);
+    invocation.endBackoff();
+    if (_inFlight == invocation.token) _inFlight = null;
+    if (_sequentialActive == invocation.token) {
+      _sequentialActive = null;
+      _drainSequential();
+    }
+  }
+
+  Future<_ActionResult<T>> _invokeWithRetry(_Invocation<T> invocation) async {
     final policy = retry;
     var attempts = 0;
     while (true) {
-      if (abandoned() || _disposed) {
-        return _ActionResult<T>.failure(
-          StateError('Operation "$name" was abandoned.'),
-          StackTrace.current,
-        );
-      }
       attempts++;
-      final result = await _invoke(action);
-      if (abandoned() || _disposed || result.isSuccess) return result;
+      final result = await _invoke(invocation.action);
+      if (result.isSuccess || _isAbandoned(invocation)) return result;
       final canRetry = policy != null && attempts < policy.maxAttempts;
       if (!canRetry) return result;
       _timeline?.add(
         OperationFailedEvent(
           source: name,
           timestamp: _clock.now(),
-          token: token,
+          token: invocation.token,
           errorDescription: _descriptionOf(result),
         ),
       );
-      await _pause(policy.delayAfter(attempts));
+      await _backOff(invocation, policy.delayAfter(attempts));
+      if (_isAbandoned(invocation)) return result;
     }
   }
 
-  Future<void> _pause(Duration duration) {
+  /// Whether another attempt of [invocation] could no longer be accepted.
+  bool _isAbandoned(_Invocation<T> invocation) =>
+      invocation.isCompleted || _isSuperseded(invocation);
+
+  /// Waits for [duration], or until [_Invocation.endBackoff] is called.
+  Future<void> _backOff(_Invocation<T> invocation, Duration duration) {
     final completer = Completer<void>();
-    _scheduler.timer(duration, () {
-      if (!completer.isCompleted) completer.complete();
-    });
+    invocation.backoff = completer;
+    invocation.backoffTimer = _scheduler.timer(duration, invocation.endBackoff);
     return completer.future;
   }
 
@@ -378,14 +356,12 @@ class GuardedOperation<T> implements Disposable {
     );
   }
 
-  FenceTimerHandle? _startTimeout(
-    OperationToken token,
-    Completer<OperationOutcome<T>> completer,
-  ) {
+  FenceTimerHandle? _startTimeout(_Invocation<T> invocation) {
     final duration = timeout;
     if (duration == null) return null;
+    final token = invocation.token;
     return _scheduler.timer(duration, () {
-      if (_disposed || completer.isCompleted) return;
+      if (invocation.isCompleted) return;
       _timeline?.add(
         OperationTimedOutEvent(
           source: name,
@@ -393,18 +369,9 @@ class GuardedOperation<T> implements Disposable {
           token: token,
         ),
       );
-      if (policy == OperationPolicy.firstWins && _inFlight == token) {
-        // The timed-out invocation no longer blocks a new run.
-        _inFlight = null;
-      }
-      if (policy == OperationPolicy.restartable &&
-          _restartable?.token == token) {
-        _restartable = null;
-      }
-      _endSequential(token);
       // Complete the outcome before reporting so a throwing reporter can
       // never leave the run future unresolved.
-      completer.complete(OperationTimedOut<T>(token, duration));
+      _complete(invocation, OperationTimedOut<T>(token, duration));
       _safeReport(
         OperationTimeoutViolation(
           source: name,
@@ -438,32 +405,22 @@ class GuardedOperation<T> implements Disposable {
 
   /// Releases resources held by this operation.
   ///
-  /// Subsequent calls to [run] return an [OperationFailure] describing the
-  /// disposed state and report a [UseAfterDisposeViolation] through the
-  /// reporter. In-flight invocations resolve with the same failure when
-  /// their action settles.
+  /// Pending timeout and retry timers are cancelled. Every in-flight or
+  /// queued invocation resolves straight away with an [OperationFailure]
+  /// describing the disposed state, and reports a [UseAfterDisposeViolation]
+  /// through the reporter. The underlying actions are not cancelled; their
+  /// late results are discarded.
+  ///
+  /// Subsequent calls to [run] return the same failure and report the same
+  /// violation.
   @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _latestAccepted = null;
-    _inFlight = null;
-    final queued = List<_QueuedRun<T>>.of(_queue);
+    final unfinished = [..._active, ..._queue];
     _queue.clear();
-    for (final item in queued) {
-      item.timer?.cancel();
-      if (!item.completer.isCompleted) {
-        item.completer.complete(_disposedOutcome(token: item.token));
-      }
-    }
-    _sequentialActive = null;
-    final restartable = _restartable;
-    _restartable = null;
-    if (restartable != null && !restartable.completer.isCompleted) {
-      restartable.timer?.cancel();
-      restartable.completer.complete(
-        _disposedOutcome(token: restartable.token),
-      );
+    for (final invocation in unfinished) {
+      _complete(invocation, _disposedOutcome(token: invocation.token));
     }
     _timeline?.add(OwnerDisposedEvent(source: name, timestamp: _clock.now()));
   }
@@ -477,21 +434,27 @@ class GuardedOperation<T> implements Disposable {
   }
 }
 
-class _RestartableRun<T> {
-  _RestartableRun(this.token, this.completer);
-
-  final OperationToken token;
-  final Completer<OperationOutcome<T>> completer;
-  FenceTimerHandle? timer;
-}
-
-class _QueuedRun<T> {
-  _QueuedRun(this.token, this.action, this.completer);
+/// One accepted call to [GuardedOperation.run] and the resources it holds.
+class _Invocation<T> {
+  _Invocation(this.token, this.action);
 
   final OperationToken token;
   final Future<T> Function() action;
-  final Completer<OperationOutcome<T>> completer;
-  FenceTimerHandle? timer;
+  final Completer<OperationOutcome<T>> completer = Completer();
+  FenceTimerHandle? timeoutTimer;
+  FenceTimerHandle? backoffTimer;
+  Completer<void>? backoff;
+
+  bool get isCompleted => completer.isCompleted;
+
+  /// Cancels a pending retry delay and lets the retry loop continue.
+  void endBackoff() {
+    backoffTimer?.cancel();
+    backoffTimer = null;
+    final waiting = backoff;
+    backoff = null;
+    waiting?.complete();
+  }
 }
 
 /// The settled result of an action: either a value or an error.

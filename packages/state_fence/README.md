@@ -175,7 +175,7 @@ Run it from this package with `dart run example/state_fence_example.dart`. The c
 
 ## Policies
 
-`OperationPolicy.latestWins` accepts only the newest invocation. Older in-flight results complete as `OperationIgnoredAsStale` when they settle. Use it for search-as-you-type.
+`OperationPolicy.latestWins` accepts only the newest invocation. Older in-flight results complete as `OperationIgnoredAsStale` when they settle, or straight away when they are only waiting to retry. Use it for search-as-you-type.
 
 `OperationPolicy.firstWins` ignores a new invocation while one is already in flight, and completes it as `OperationIgnoredAsDuplicate`. Use it for save and payment buttons. After a timeout, that invocation no longer blocks a new run.
 
@@ -187,11 +187,15 @@ Run it from this package with `dart run example/state_fence_example.dart`. The c
 
 ## Retry
 
-Pass a `RetryPolicy` to `GuardedOperation` to rerun the action after a thrown failure. `maxAttempts` includes the first run. Delays grow from `initialDelay` by `multiplier` and stop at `maxDelay`. The delay uses the same `FenceScheduler` as timeouts, so tests advance it with `FakeFenceScheduler.elapse`. Timeouts, stale results and duplicates are not retried. This is not a data client.
+Pass a `RetryPolicy` to `GuardedOperation` to rerun the action after a thrown failure. `maxAttempts` includes the first run. Delays grow from `initialDelay` by `multiplier` and stop at `maxDelay`. The delay uses the same `FenceScheduler` as timeouts, so tests advance it with `FakeFenceScheduler.elapse`. Timeouts, stale results and duplicates are not retried, and an invocation that is superseded, timed out or disposed makes no further attempts. This is not a data client.
 
 ## Timeouts
 
 When `timeout` is set, `run` completes with `OperationTimedOut` as soon as the duration elapses. The caller is not left waiting. A result that arrives later is discarded.
+
+## Disposal
+
+`dispose` cancels pending timeout and retry timers. Every in-flight or queued invocation completes straight away with an `OperationFailure` and reports a `UseAfterDisposeViolation`. The underlying action is not cancelled, and its late result is discarded.
 
 ## Stuck states
 
