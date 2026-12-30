@@ -5,6 +5,12 @@ All notable changes to `state_fence` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed
+
+- `MetadataRedactor` now ignores underscores, hyphens and whitespace, as well as case, when matching sensitive keys. Previously `accessToken`, `refreshToken` and `api-key` were exported unredacted although `access_token`, `refresh_token` and `api_key` were covered.
+
 ## 0.1.0
 
 ### Added
