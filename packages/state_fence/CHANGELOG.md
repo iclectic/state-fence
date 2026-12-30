@@ -5,6 +5,12 @@ All notable changes to `state_fence` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed
+
+- `FakeFenceScheduler.elapse` fires timers that are due at the same instant in creation order. Previously the order was unspecified once a few dozen timers were pending.
+
 ## 0.1.0
 
 ### Added

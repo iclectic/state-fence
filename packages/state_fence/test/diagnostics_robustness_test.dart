@@ -142,6 +142,18 @@ void main() {
       },
     );
 
+    test('fires timers due at the same instant in creation order', () {
+      final scheduler = FakeFenceScheduler();
+      final fired = <int>[];
+      for (var i = 0; i < 100; i++) {
+        scheduler.timer(const Duration(seconds: 1), () => fired.add(i));
+      }
+
+      scheduler.elapse(const Duration(seconds: 1));
+
+      expect(fired, List.generate(100, (i) => i));
+    });
+
     test('never moves the clock backwards for a zero-duration timer', () {
       final scheduler = FakeFenceScheduler(initialTime: DateTime.utc(2026));
       final seen = <DateTime>[];
