@@ -5,6 +5,19 @@ All notable changes to `state_fence` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Changed
+
+- `GuardedOperation.dispose` resolves every in-flight invocation straight away with the disposed `OperationFailure`, under every policy. Previously only `restartable` and queued `sequential` runs did so, and other runs waited for their action to settle.
+- A `latestWins` invocation that is superseded while it waits to retry resolves as `OperationIgnoredAsStale` straight away. Previously it kept waiting and could still time out.
+
+### Fixed
+
+- A `latestWins` invocation no longer keeps retrying after a newer run has superseded it.
+- An invocation whose action never settles no longer leaves its `run` future unresolved after `dispose`, even when a `timeout` is configured.
+- Timeout and retry timers are cancelled as soon as their invocation completes or the operation is disposed.
+
 ## 0.1.0
 
 ### Added
